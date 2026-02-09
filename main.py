@@ -1,48 +1,46 @@
-import requests
-import json
-import time
-from bs4 import BeautifulSoup
+import subprocess
+import os
 
-root_url = 'https://www.gequbao.com/'
+SONGS_FILE = "songs.txt"
+OUTPUT_DIR = "downloads"
 
+os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-def main():
-    # read song name from file
-    with open('songs.txt', 'r') as f:
-        songs = f.readlines()
-        for song in songs:
-            try:
-                download(song.split('.mp3')[0].strip())
-                time.sleep(1)
-            except Exception as e:
-                print('下载失败:', song.split('.mp3')[0].strip())
-                with open('failed.txt', 'a') as f:
-                    f.write(song.split('.mp3')[0].strip() + '\n')
-                continue
+# 读取歌曲列表
+with open(SONGS_FILE, "r", encoding="utf-8") as f:
+    songs = [line.strip() for line in f if line.strip()]
 
+print(f"🎵 共 {len(songs)} 首歌曲待下载")
+print(f"📺 使用 Bilibili 作为下载源\n")
 
-def download(song):
-    print('正在下载:', song)
-    html = requests.get(root_url + 's/' + song).text
-    soup = BeautifulSoup(html, 'html.parser')
-    first_link = soup.find('a', href=True, string='下载')
-    if first_link:
-        href_value = first_link['href']
-        # print('目录:', href_value)
-        # print(href_value.split('/')[2])
-        referer = root_url + 's/' + href_value
-        song_url = requests.get(
-            root_url + '/api/play_url?id=' + href_value.split('/')[2] + '&json=1')
-        mp3_url = json.loads(song_url.text)['data']['url']
-        song_file = requests.get(mp3_url, headers={'Referer': referer})
-        # write to /run/media/xxx/xxx
-        with open('/run/media/xun/disk/' +
-                  song + '.mp3', 'wb') as f:
-            f.write(song_file.content)
-        print('下载完成:', song)
-    else:
-        print('未找到符合条件的链接')
+for song in songs:
+    print(f"⬇️ 正在下载：{song}")
+    try:
+        # 使用 Bilibili 搜索（B站对爬虫更友好）
+        subprocess.run([
+            "yt-dlp",
+            f"bilisearch:{song}",
+            "--format", "bestaudio",
+            "--extract-audio",
+            "--audio-format", "mp3",
+            "--output", os.path.join(OUTPUT_DIR, "%(title)s.%(ext)s"),
+            "--no-playlist",
+            "--no-warnings",
+            "--playlist-end", "1"
+        ], check=True, capture_output=True)
+        print(f"✅ 下载完成：{song}\n")
+    except subprocess.CalledProcessError as e:
+        print(f"❌ 下载失败：{song}")
+        if e.stderr:
+            err = e.stderr.decode()
+            # 只显示关键错误信息
+            if "not found" in err.lower():
+                print(f"   未找到相关资源\n")
+            elif "sign in" in err.lower() or "confirm" in err.lower():
+                print(f"   需要登录验证\n")
+            else:
+                print(f"   {err.split(chr(10))[0][:100]}\n")
+        else:
+            print()
 
-
-if __name__ == '__main__':
-    main()
+print("🎉 全部任务完成")
